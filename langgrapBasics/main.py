@@ -3,8 +3,9 @@ import os
 from dotenv import load_dotenv
 from langchain.tools import tool
 from langchain.chat_models import init_chat_model
-from langchain.messages import AnyMessage, SystemMessage
-from typing import TypedDict, Annotated
+from langgraph.graph import StateGraph, START, END
+from langchain.messages import AnyMessage, SystemMessage, ToolMessage
+from typing import TypedDict, Annotated, Literal
 import operator
 load_dotenv()
 
@@ -70,4 +71,28 @@ def llm_call(state: dict):
         "llm_calls": state.get('llm_calls', 0)+1
     }
 
+# Define tool Nodes
+# used to call tools and return results
 
+def tool_node(state:dict):
+    """Perform the tool call"""
+
+    result = []
+    for tool_call in state["messages"][-1].tool_calls:
+        tool = tools_by_name[tool_call["name"]]
+        observation = tool.invoke(tool_call["args"])
+        result.append(ToolMessage(content=observation, tool_call_id=tool_call["id"]))
+    return {"messages": result}
+
+# Defining end logic
+# The conditional edge function is used to route to the tool node or end based upon whether the LLM made a tool call.
+def should_continue(state: Messages) -> Literal["tool_node", END]: # either call tool_node or End
+    messages = state["messages"]
+    last_message = messages[-1]
+
+    # If the LLM makes a tool call, then perform an action
+    if last_message.tool_calls:
+        return "tool_node"
+
+    # Otherwise, we stop (reply to the user)
+    return END
